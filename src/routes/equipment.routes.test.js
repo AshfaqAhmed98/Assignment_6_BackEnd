@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   approveAllPendingEquipment,
+  deleteAllEquipment,
   parseEquipmentInput,
+  rejectAllPendingEquipment,
 } from "./equipment.routes.js";
 
 const equipmentInput = {
@@ -111,4 +113,65 @@ test("bulk approval reports zero when there are no pending listings", async () =
   });
 
   assert.equal(approvedCount, 0);
+});
+
+test("bulk rejection changes only pending listings and returns the modified count", async () => {
+  let update;
+  const rejectedCount = await rejectAllPendingEquipment({
+    async updateMany(filter, changes) {
+      update = { filter, changes };
+      return { modifiedCount: 3 };
+    },
+  });
+
+  assert.deepEqual(update, {
+    filter: { approvalStatus: "pending" },
+    changes: { $set: { approvalStatus: "rejected" } },
+  });
+  assert.equal(rejectedCount, 3);
+});
+
+test("bulk deletion protects active rentals and deletes eligible listings", async () => {
+  const equipmentIds = ["reservation", "booking", "eligible"];
+  const deletedIds = [];
+  const lockIds = [];
+  const result = await deleteAllEquipment({
+    EquipmentModel: {
+      find() {
+        return {
+          select() {
+            return {
+              async lean() {
+                return equipmentIds.map((_id) => ({
+                  _id: { toString: () => _id },
+                }));
+              },
+            };
+          },
+        };
+      },
+      async deleteOne({ _id }) {
+        deletedIds.push(_id.toString());
+        return { deletedCount: 1 };
+      },
+    },
+    BookingReservationModel: {
+      async exists({ equipmentId }) {
+        return equipmentId.toString() === "reservation";
+      },
+    },
+    BookingModel: {
+      async exists({ equipmentId }) {
+        return equipmentId.toString() === "booking";
+      },
+    },
+    async withReservationLock(id, operation) {
+      lockIds.push(id);
+      return operation();
+    },
+  });
+
+  assert.deepEqual(lockIds, equipmentIds);
+  assert.deepEqual(deletedIds, ["eligible"]);
+  assert.deepEqual(result, { deletedCount: 1, skippedCount: 2 });
 });

@@ -254,6 +254,61 @@ export async function approveAllPendingEquipment(
   return result.modifiedCount;
 }
 
+export async function rejectAllPendingEquipment(
+  EquipmentModel = Equipment,
+) {
+  const result = await EquipmentModel.updateMany(
+    { approvalStatus: "pending" },
+    { $set: { approvalStatus: "rejected" } },
+  );
+  return result.modifiedCount;
+}
+
+export async function deleteAllEquipment({
+  EquipmentModel = Equipment,
+  BookingModel = Booking,
+  BookingReservationModel = BookingReservation,
+  withReservationLock = withEquipmentReservationLock,
+} = {}) {
+  const equipment = await EquipmentModel.find({})
+    .select("_id")
+    .lean();
+  let deletedCount = 0;
+  let skippedCount = 0;
+
+  for (const item of equipment) {
+    const deleted = await withReservationLock(item._id.toString(), async () => {
+      const now = new Date();
+      const [activeReservation, activeBooking] = await Promise.all([
+        BookingReservationModel.exists({
+          equipmentId: item._id,
+          status: "pending",
+          expiresAt: { $gt: now },
+        }),
+        BookingModel.exists({
+          equipmentId: item._id,
+          paymentStatus: "paid",
+          endDate: { $gt: now },
+        }),
+      ]);
+      if (activeReservation || activeBooking) {
+        return false;
+      }
+
+      const result = await EquipmentModel.deleteOne({ _id: item._id });
+      return result.deletedCount > 0;
+    });
+
+    if (deleted) {
+      deletedCount += 1;
+    } else {
+      skippedCount += 1;
+    }
+  }
+
+  return { deletedCount, skippedCount };
+}
+
 export function createEquipmentRouter(auth) {
   const router = Router();
   const authenticate = requireJwt(auth);
@@ -413,6 +468,34 @@ export function createEquipmentRouter(auth) {
 
       const approvedCount = await approveAllPendingEquipment();
       return response.json({ approvedCount });
+    },
+  );
+
+  router.patch(
+    "/admin/approval/reject-all",
+    authenticate,
+    approveEquipment,
+    async (_request, response) => {
+      if (!isAvailable(response)) {
+        return;
+      }
+
+      const rejectedCount = await rejectAllPendingEquipment();
+      return response.json({ rejectedCount });
+    },
+  );
+
+  router.delete(
+    "/admin/all",
+    authenticate,
+    approveEquipment,
+    async (_request, response) => {
+      if (!isAvailable(response)) {
+        return;
+      }
+
+      const result = await deleteAllEquipment();
+      return response.json(result);
     },
   );
 
