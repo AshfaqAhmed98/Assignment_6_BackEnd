@@ -6,6 +6,8 @@ import { jwt } from "better-auth/plugins";
 import mongoose from "mongoose";
 import { getFrontendOrigin } from "./config/frontend-origin.js";
 import { isAccountStatusActive } from "./services/account-status.js";
+import { createBookingCompletionMailer } from "./services/booking-completion-email.js";
+import { createPasswordResetEmail } from "./services/password-reset-email.js";
 
 export function isRoleInputAllowed(path, role) {
   if (path === "/sign-up/email") {
@@ -73,6 +75,16 @@ export function isAccountSignInAllowed(user) {
   return Boolean(user) && isAccountStatusActive(user.accountStatus);
 }
 
+export function getPasswordInputError(password) {
+  if (
+    typeof password === "string" &&
+    (!/[A-Z]/.test(password) || !/[a-z]/.test(password))
+  ) {
+    return "Password must include an uppercase and a lowercase letter.";
+  }
+  return null;
+}
+
 const validateAuthUserInput = createAuthMiddleware(async (context) => {
   const role = context.body?.role;
   if (!isRoleInputAllowed(context.path, role)) {
@@ -88,6 +100,14 @@ const validateAuthUserInput = createAuthMiddleware(async (context) => {
     const profileError = getProfileInputError(context.body);
     if (profileError) {
       throw new APIError("BAD_REQUEST", { message: profileError });
+    }
+    return;
+  }
+
+  if (context.path === "/reset-password") {
+    const passwordError = getPasswordInputError(context.body?.newPassword);
+    if (passwordError) {
+      throw new APIError("BAD_REQUEST", { message: passwordError });
     }
     return;
   }
@@ -108,13 +128,9 @@ const validateAuthUserInput = createAuthMiddleware(async (context) => {
     });
   }
 
-  if (
-    typeof password === "string" &&
-    (!/[A-Z]/.test(password) || !/[a-z]/.test(password))
-  ) {
-    throw new APIError("BAD_REQUEST", {
-      message: "Password must include an uppercase and a lowercase letter.",
-    });
+  const passwordError = getPasswordInputError(password);
+  if (passwordError) {
+    throw new APIError("BAD_REQUEST", { message: passwordError });
   }
 
   if (
@@ -143,7 +159,7 @@ const validateAuthUserInput = createAuthMiddleware(async (context) => {
   }
 });
 
-export function createAuth() {
+export function createAuth({ mailer = createBookingCompletionMailer() } = {}) {
   const secret = process.env.BETTER_AUTH_SECRET;
   const infraApiKey = process.env.BETTER_AUTH_API_KEY?.trim();
 
@@ -224,6 +240,13 @@ export function createAuth() {
       requireEmailVerification: false,
       minPasswordLength: 6,
       maxPasswordLength: 128,
+      resetPasswordTokenExpiresIn: 3600,
+      sendResetPassword: async ({ user, url }) => {
+        await mailer.sendMail({
+          to: user.email,
+          ...createPasswordResetEmail({ recipientName: user.name, url }),
+        });
+      },
     },
     plugins: [
       dash({ apiKey: infraApiKey }),

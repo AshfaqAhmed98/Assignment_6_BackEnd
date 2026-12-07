@@ -22,7 +22,7 @@ export function createBookingCompletionMailer(
       isConfigured: false,
       async sendMail() {
         throw new Error(
-          "Completion email delivery requires SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM.",
+          "Email delivery requires SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM.",
         );
       },
     };

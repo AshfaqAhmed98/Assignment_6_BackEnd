@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getPasswordInputError,
   getProfileInputError,
   isAccountSignInAllowed,
   isRoleInputAllowed,
@@ -27,6 +28,18 @@ test("profile updates cannot change an account role", () => {
   assert.equal(isRoleInputAllowed("/update-user", "Customer"), false);
   assert.equal(isRoleInputAllowed("/update-user", "Owner"), false);
   assert.equal(isRoleInputAllowed("/update-user", "Admin"), false);
+});
+
+test("passwords must include uppercase and lowercase letters", () => {
+  assert.equal(getPasswordInputError("GearRent123"), null);
+  assert.equal(
+    getPasswordInputError("gearrent123"),
+    "Password must include an uppercase and a lowercase letter.",
+  );
+  assert.equal(
+    getPasswordInputError("GEARRENT123"),
+    "Password must include an uppercase and a lowercase letter.",
+  );
 });
 
 test("profile updates validate contact details and profile image URLs", () => {

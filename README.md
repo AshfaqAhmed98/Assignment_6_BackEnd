@@ -69,6 +69,7 @@ approves currently pending listings.
   ```
 
 - **Email:** configure `SMTP_*` and `CONTACT_EMAIL`.
+  SMTP is required for password-reset links and contact-form messages.
 - **Production booking schedule:** set `CRON_SECRET` in the backend host.
 
 Use the matching production frontend and backend origins in `FRONTEND_URL`,
